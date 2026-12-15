@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-3113
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.electricalfieldinspection.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-3113")
+  (:iri-base "https://itonami.cloud/ns/electrical-field-inspection#")
+
+  (class :electrical-field-inspection/MeasurementRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:electrical-field-inspection/DomainGovernedArtifact])
+    (:primary-key :electrical-field-inspection/entityId)
+    (:required [:electrical-field-inspection/entityId :electrical-field-inspection/measuredValue :electrical-field-inspection/unitOfMeasure :electrical-field-inspection/measuredAt :electrical-field-inspection/instrumentId :electrical-field-inspection/isCalibrated])
+    (:invariant "The actor may only propose measurements and inspections; it cannot unilaterally approve safety-critical actions.")
+    (:meaning "proposes"))
+
+  (class :electrical-field-inspection/InspectionLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:electrical-field-inspection/DomainGovernedArtifact])
+    (:primary-key :electrical-field-inspection/entityId)
+    (:required [:electrical-field-inspection/entityId :electrical-field-inspection/inspectionDate :electrical-field-inspection/outcome :electrical-field-inspection/technicianActorId :electrical-field-inspection/governorApprovalId :electrical-field-inspection/notes])
+    (:invariant "All :high and :safety-critical actions must receive explicit governor approval before execution; the governor never dispatches hardware.")
+    (:meaning "gates"))
+
+  (class :electrical-field-inspection/SiteAccessLog
+    (:extends [:kotoba/Resource])
+    (:implements [:electrical-field-inspection/DomainGovernedArtifact])
+    (:primary-key :electrical-field-inspection/entityId)
+    (:required [:electrical-field-inspection/entityId :electrical-field-inspection/siteId :electrical-field-inspection/accessedAt :electrical-field-inspection/exitedAt :electrical-field-inspection/accessLevel :electrical-field-inspection/isAuthorized])
+    (:invariant "Ledger entries are append-only and immutable once filed; corrections require a new entry referencing the original.")
+    (:meaning "records"))
+
+  (class :electrical-field-inspection/SafetyHazardReport
+    (:extends [:kotoba/Resource])
+    (:implements [:electrical-field-inspection/DomainGovernedArtifact])
+    (:primary-key :electrical-field-inspection/entityId)
+    (:required [:electrical-field-inspection/entityId :electrical-field-inspection/hazardType :electrical-field-inspection/severity :electrical-field-inspection/reportedAt :electrical-field-inspection/isResolved :electrical-field-inspection/relatedMeasurementId])
+    (:invariant "Any hazard classified as critical must halt further measurements on the affected system until resolved and re-approved.")
+    (:meaning "escalates"))
+
+  (class :electrical-field-inspection/GovernorApproval
+    (:extends [:kotoba/Resource])
+    (:implements [:electrical-field-inspection/DomainGovernedArtifact])
+    (:primary-key :electrical-field-inspection/entityId)
+    (:required [:electrical-field-inspection/entityId :electrical-field-inspection/decision :electrical-field-inspection/rationale :electrical-field-inspection/decidedAt :electrical-field-inspection/actionCategory :electrical-field-inspection/proposingActorId])
+    (:invariant "No site access log may be created without a corresponding governor approval at the required access level.")
+    (:meaning "authorizes"))
+
+  (class :electrical-field-inspection/ElectricalSystemRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:electrical-field-inspection/DomainGovernedArtifact])
+    (:primary-key :electrical-field-inspection/entityId)
+    (:required [:electrical-field-inspection/entityId :electrical-field-inspection/systemName :electrical-field-inspection/voltageRating :electrical-field-inspection/lastInspectedAt :electrical-field-inspection/isOperational :electrical-field-inspection/maintenanceIntervalDays])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A persistent record of an electrical system under inspection, maintained by the inspection robot."))
+
+  (relation :electrical-field-inspection/measurementBelongsToLedger
+    (:from :electrical-field-inspection/MeasurementRecord)
+    (:to :electrical-field-inspection/InspectionLedgerEntry)
+    (:foreign-key :electrical-field-inspection/entityId))
+
+  (relation :electrical-field-inspection/ledgerEntryConcernsSystem
+    (:from :electrical-field-inspection/InspectionLedgerEntry)
+    (:to :electrical-field-inspection/ElectricalSystemRecord)
+    (:foreign-key :electrical-field-inspection/entityId))
+
+  (relation :electrical-field-inspection/hazardReportTriggeredByMeasurement
+    (:from :electrical-field-inspection/SafetyHazardReport)
+    (:to :electrical-field-inspection/MeasurementRecord)
+    (:foreign-key :electrical-field-inspection/entityId))
+
+  (relation :electrical-field-inspection/governorApprovalGatesLedgerEntry
+    (:from :electrical-field-inspection/GovernorApproval)
+    (:to :electrical-field-inspection/InspectionLedgerEntry)
+    (:foreign-key :electrical-field-inspection/entityId))
+
+  (relation :electrical-field-inspection/siteAccessLogCoversSystem
+    (:from :electrical-field-inspection/SiteAccessLog)
+    (:to :electrical-field-inspection/ElectricalSystemRecord)
+    (:foreign-key :electrical-field-inspection/entityId))
+
+  (action :electrical-field-inspection/record-measurement
+    (:target :electrical-field-inspection/MeasurementRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates a new measurement record from robot-collected electrical data."))
+
+  (action :electrical-field-inspection/file-hazard-escalation
+    (:target :electrical-field-inspection/SafetyHazardReport)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Files a safety-critical hazard escalation requiring governor review before site action."))
+
+  (action :electrical-field-inspection/approve-governor-decision
+    (:target :electrical-field-inspection/GovernorApproval)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Records the Electrical Engineering Governor's approval or denial of a proposed action."))
+
+  (action :electrical-field-inspection/log-site-access
+    (:target :electrical-field-inspection/SiteAccessLog)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Logs robot or personnel entry into an electrical site, gated by safety-critical approval."))
+
+  (action :electrical-field-inspection/close-inspection-ledger
+    (:target :electrical-field-inspection/InspectionLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Finalizes an inspection ledger entry with outcome and governor approval reference."))
+
+)
